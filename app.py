@@ -2,13 +2,14 @@ import streamlit as st
 import requests
 import json
 import time
+import os
+import shutil
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from webdriver_manager.chrome import ChromeDriverManager
 
 # --- CONFIGURATION & STYLING ---
 st.set_page_config(page_title="Strava.cz AI Automat", page_icon="🍱", layout="wide")
@@ -43,18 +44,55 @@ st.markdown("""
     """, unsafe_allow_html=True)
 
 # --- SELENIUM HELPER ---
+def _find_system_binary(names):
+    """Find a system binary by trying multiple common names/paths."""
+    for name in names:
+        path = shutil.which(name)
+        if path:
+            return path
+    # Common Linux paths
+    for path in ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"]:
+        if os.path.isfile(path):
+            return path
+    return None
+
+def _find_system_chromedriver():
+    """Find system-installed chromedriver."""
+    for name in ["chromedriver", "chromium-driver"]:
+        path = shutil.which(name)
+        if path:
+            return path
+    for path in ["/usr/bin/chromedriver", "/usr/lib/chromium/chromedriver", 
+                 "/usr/lib/chromium-browser/chromedriver"]:
+        if os.path.isfile(path):
+            return path
+    return None
+
 def get_driver():
     options = Options()
-    options.add_argument("--headless")
+    options.add_argument("--headless=new")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
     options.add_argument("--disable-gpu")
     options.add_argument("--window-size=1920,1080")
+    options.add_argument("--remote-debugging-pipe")
     
     # User-Agent to avoid detection
-    options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+    options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36")
     
     try:
+        # Strategy 1: Use system-installed Chromium + chromedriver (Streamlit Cloud)
+        chrome_bin = _find_system_binary(["chromium", "chromium-browser", "google-chrome"])
+        chromedriver_bin = _find_system_chromedriver()
+        
+        if chrome_bin and chromedriver_bin:
+            options.binary_location = chrome_bin
+            service = Service(executable_path=chromedriver_bin)
+            driver = webdriver.Chrome(service=service, options=options)
+            return driver
+        
+        # Strategy 2: Fallback to webdriver-manager (local development)
+        from webdriver_manager.chrome import ChromeDriverManager
         service = Service(ChromeDriverManager().install())
         driver = webdriver.Chrome(service=service, options=options)
         return driver
